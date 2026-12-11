@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.agent-fleet/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.local

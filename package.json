@@ -1,0 +1,17 @@
+{
+  "name": "agent-fleet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone local multi-agent orchestration platform: Planner Brain + CLI Worker Pool (DeepSeek Harness, Codex, Custom CLIs) + Git Worktree isolation + Dual Verification",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @agent-fleet/server --filter @agent-fleet/web dev",
+    "dev:server": "pnpm --filter @agent-fleet/server dev",
+    "dev:web": "pnpm --filter @agent-fleet/web dev",
+    "build": "pnpm --filter @agent-fleet/shared build && pnpm --filter @agent-fleet/server build && pnpm --filter @agent-fleet/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @agent-fleet/shared test && pnpm --filter @agent-fleet/server test"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
