@@ -394,7 +394,7 @@ export const App: React.FC = () => {
           <div className="empty-state">
             <Rocket size={36} color="var(--accent)" />
             <strong>欢迎来到 Agent Fleet 指挥中心</strong>
-            <div>点击左侧「添加」绑定一个本地代码仓库（如你的 Mysql / Linux / deepseek-harness）即可开工。</div>
+            <div>点击左侧「添加」绑定一个本地代码仓库或项目目录即可开工。</div>
             <button className="btn btn-primary" onClick={() => setShowAddProject(true)}>
               添加第一个项目
             </button>

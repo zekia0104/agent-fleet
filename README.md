@@ -1,47 +1,86 @@
 # Agent Fleet
 
-独立的本地多 Agent 编排平台：**顶层大脑拆解方案与审查 Diff + 下层 CLI 工人池（DeepSeek Harness / Codex / 自定义 CLI）并行干活 + Git Worktree 隔离 + 双重自动验收 + 实时 Web 指挥中心**。
+**Local Multi-Agent Orchestration Platform — Planner Brain + CLI Worker Pool + Git Worktree Isolation + Dual Verification.**
+
+一个完全独立运行在本地的多 Agent 研发编排平台：由**顶层大脑**负责拆解方案与审查 Diff，下层 **CLI 工人池**（DeepSeek Harness / OpenAI Codex / 任意自定义 CLI）在隔离的 Git Worktree 中并行干活，自带命令验收 + 大脑审查自动返工闭环与实时 Web 指挥中心。
+
+---
 
 ## 核心特性
 
 - **双模顶层大脑（Planner & Reviewer）**
-  - **API 为主**：原生支持 OpenAI 兼容（DeepSeek / OpenAI / 中转）、Google Gemini、Anthropic Claude HTTP API。
-  - **本机 CLI 可选**：免额外 API Key，可直接复用本机 `dsh`（DeepSeek Harness）或 `codex` 作为顶层大脑。
-- **一等工人池 + 可插拔扩展**
-  - 内置 **`dsh`**（`dsh --profile headless --json --session-id`）与 **`codex`**（`codex exec --sandbox workspace-write --json`）。
-  - 支持在设置页通过模板添加任意自定义 CLI Worker（如 `kimi`、`grok`、`hermes` 等）。
-- **可控工作流（HITL）**
-  - 大脑先拆解 DAG 方案等待确认（也支持一键开启自动批准）；
-  - 批准后按 DAG 拓扑层并行派工；
-  - 随时暂停、取消、重跑，或直接对单个 Worker **中途插话续聊原 Session**；
+  - **HTTP API 模式**：开箱支持 OpenAI 兼容 API（DeepSeek / OpenAI / 各类中转）、Google Gemini API、Anthropic Claude API。
+  - **本机 CLI 模式（免额外 Key）**：可直接复用本机已登录的 `dsh`（DeepSeek Harness）或 `codex`（OpenAI Codex CLI）作为顶层大脑。
+- **一等工人池 + 自定义扩展**
+  - 内置 **`dsh`**（`dsh --profile headless --json --session-id`）与 **`codex`**（`codex exec --sandbox workspace-write --json`），支持实时流式事件、Token 统计与 Session 续聊。
+  - 支持在设置页通过命令模板自由接入本机任意 CLI Agent（如 `kimi`、`grok`、`hermes`、`claude` 等）。
+- **可控工作流（Human-in-the-Loop）**
+  - 拆解出 DAG 任务图后默认等待你审批方案（也支持勾选自动批准跳过确认）；
+  - 按 DAG 拓扑层并行派工，执行全程可暂停、取消、重跑，或直接对任意 Worker **中途插话续聊原 Session**；
   - 全部通过后支持逐分支或一键合并回主分支。
-- **工作区安全隔离**
-  - Git 仓库自动为每个子任务创建独立 `git worktree` 和临时分支（互不踩脚、精准 Diff、冲突自动中止不污染主目录）。
-  - 非 Git 目录自动降级为串行执行；完全兼容 `dsh-guardrail` 插件。
+- **Git Worktree 隔离与安全回滚**
+  - Git 仓库自动为每个子任务创建独立 `git worktree` 和临时分支，互不踩文件、精准 Diff、合并冲突自动 `merge --abort` 绝不污染主工作区；
+  - 非 Git 目录自动降级为串行执行；完全兼容 `dsh-guardrail`。
 - **双重自动验收闭环**
-  - 工人交卷后先执行真实构建/测试命令（项目默认命令 + 子任务命令），再把命令输出与 `git diff` 提交给大脑做 Code Review；
-  - 任一环节未通过则携带精确报错与审查意见续聊原 Worker 自动返工（默认最多 2 次，超限暂停等待人工介入）。
+  - 工人交卷后先跑真实构建/测试命令，再由顶层大脑结合测试输出和 `git diff` 做 Code Review；
+  - 任一环节不通过即自动携带精确报错与审查意见续聊原 Worker 返工（默认最多重试 2 次，超限暂停等待人工介入）。
 
-## 快速启动
+---
+
+## 环境要求
+
+- **Node.js 22.5+**（直接使用内置 `node:sqlite`，无需安装数据库或 C++ 编译工具）
+- **pnpm 9+**
+- **Git**（用于 Worktree 隔离与 Diff；非 Git 目录也可运行）
+- **至少一种模型来源**：
+  - 本机已安装 `dsh`（DeepSeek Harness）或 `codex`（OpenAI Codex CLI），**或**
+  - 在网页设置中配置任意 OpenAI 兼容 / Gemini / Anthropic API Key + 一个自定义 CLI Worker。
+
+---
+
+## 快速上手（3 条命令跑起来）
 
 ```bash
-pnpm install
-pnpm build
-pnpm dev
+git clone https://github.com/zekia0104/agent-fleet.git
+cd agent-fleet
+pnpm install && pnpm build
+pnpm start
 ```
 
-- Web 指挥中心（开发模式）：`http://127.0.0.1:5178`
-- 后端 API & 生产一体化入口：`http://127.0.0.1:4318`
+启动后用浏览器打开：
 
-## 常用脚本
+> **http://127.0.0.1:4318**
+
+### 首次使用指引
+
+1. 点击左下角 **「大脑与工人配置」**：
+   - 如果你本机装了 `dsh` 或 `codex`，直接选本机 CLI 大脑即可免 Key 运行；
+   - 如果使用 API，选择 OpenAI 兼容 / Gemini / Anthropic 并填入你的 API Key 保存即可。
+2. 点击左侧 **「+ 添加」** 挂载任意本地项目目录，并可选填默认验收命令（如 `pnpm test`、`pytest`）。
+3. 在顶部输入你的需求目标 → 点击 **「让大脑拆单」** → 确认方案 → 围观下方 Agent 并行干活、跑测试、审 Diff，最后一键合并分支。
+
+---
+
+## 开发模式与常用命令
 
 ```bash
-pnpm typecheck   # 全仓库 TypeScript 类型检查
-pnpm test        # 运行 shared 与 server 单元测试和集成测试
-pnpm build       # 构建 shared、server、web
-pnpm dev         # 同时启动后端 (4318) 与前端 (5178)
+pnpm dev         # 同时启动后端热重载 (4318) 与前端 Vite (5178)
+pnpm typecheck   # 全仓库 TypeScript 严格类型检查
+pnpm test        # 运行 shared + server 全部单元测试与集成测试
+pnpm build       # 构建 shared / server / web
+pnpm start       # 启动生产一体化服务 (http://127.0.0.1:4318)
 ```
 
-## 本地数据
+---
 
-默认存储在 `~/.agent-fleet/fleet.db`（Node 22 内置 `node:sqlite`，零外部数据库依赖），可通过环境变量 `AGENT_FLEET_DB` 和 `AGENT_FLEET_PORT` 覆盖。
+## 环境变量与安全说明
+
+- `AGENT_FLEET_HOST`：默认 `127.0.0.1`（仅本机可访问，防止未授权访问本机文件与 CLI 额度）
+- `AGENT_FLEET_PORT`：默认 `4318`
+- `AGENT_FLEET_DB`：默认 `~/.agent-fleet/fleet.db`
+
+> **安全提示**：Agent Fleet 拥有本地文件读写与 Shell 命令执行能力，且 V1 默认不包含用户登录鉴权。请**勿**直接暴露到公网或不可信局域网；如需远程访问自己的实例，请使用 Tailscale / SSH 端口转发。
+
+## License
+
+[MIT](LICENSE)

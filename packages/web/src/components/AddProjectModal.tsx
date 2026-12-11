@@ -61,7 +61,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
               <label>本地绝对路径 *</label>
               <input
                 className="input"
-                placeholder="例如：C:\Users\徐毅阳\projects\my-repo"
+                placeholder="例如：C:\Users\you\projects\my-repo 或 /home/you/my-repo"
                 value={rootPath}
                 onChange={(e) => setRootPath(e.target.value)}
                 required
