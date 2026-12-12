@@ -10,13 +10,11 @@
     "dev:server": "pnpm --filter @agent-fleet/server dev",
     "dev:web": "pnpm --filter @agent-fleet/web dev",
     "build": "pnpm --filter @agent-fleet/shared build && pnpm --filter @agent-fleet/server build && pnpm --filter @agent-fleet/web build",
+    "build:desktop": "pnpm build && pnpm --filter @agent-fleet/desktop build",
+    "dev:desktop": "pnpm build:desktop && pnpm --filter @agent-fleet/desktop start",
+    "dist:win": "pnpm build:desktop && pnpm --filter @agent-fleet/desktop dist:win",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @agent-fleet/shared test && pnpm --filter @agent-fleet/server test"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild"
-    ]
   },
   "devDependencies": {
     "typescript": "^5.8.2"

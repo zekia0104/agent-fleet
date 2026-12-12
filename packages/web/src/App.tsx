@@ -170,16 +170,34 @@ export const App: React.FC = () => {
 
       if (ev.type === 'plan_ready') {
         pushToast('info', '方案已拆解完成', ev.message);
+        if (document.hidden) {
+          void window.agentFleetDesktop?.notify('Agent Fleet · 方案已拆解完成', ev.message);
+        }
       } else if (ev.type === 'error') {
         pushToast('error', '执行出现异常', ev.message);
+        if (document.hidden) {
+          void window.agentFleetDesktop?.notify('Agent Fleet · 执行出现异常', ev.message);
+        }
       } else if (ev.type === 'run_status') {
         const status = ev.payload?.status;
         if (status === 'awaiting_merge') {
           pushToast('success', '全部子任务已通过验收', '可以点击「一键合并全部分支」完成交付');
+          if (document.hidden) {
+            void window.agentFleetDesktop?.notify(
+              'Agent Fleet · 全部子任务已通过验收',
+              '可以回到主界面点击「一键合并全部分支」完成交付',
+            );
+          }
         } else if (status === 'completed') {
           pushToast('success', '任务运行已全部完成', ev.message);
+          if (document.hidden) {
+            void window.agentFleetDesktop?.notify('Agent Fleet · 任务运行已全部完成', ev.message);
+          }
         } else if (status === 'failed') {
           pushToast('error', '任务运行失败', ev.message);
+          if (document.hidden) {
+            void window.agentFleetDesktop?.notify('Agent Fleet · 任务运行失败', ev.message);
+          }
         } else if (status === 'cancelled') {
           pushToast('warning', '任务已取消', ev.message);
         } else if (status === 'paused') {

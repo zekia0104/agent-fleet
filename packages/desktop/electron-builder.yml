@@ -1,0 +1,29 @@
+appId: com.zekia0104.agent-fleet
+productName: Agent Fleet
+directories:
+  output: dist-release
+asar: true
+files:
+  - dist/main.cjs
+  - dist/preload.cjs
+  - dist/server.cjs
+  - package.json
+extraResources:
+  - from: dist/web
+    to: web
+  - from: assets
+    to: assets
+win:
+  icon: assets/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true

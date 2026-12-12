@@ -73,6 +73,23 @@ pnpm start       # 启动生产一体化服务 (http://127.0.0.1:4318)
 
 ---
 
+## 桌面软件版（Electron / Windows `.exe`）
+
+不想折腾命令行或想发给朋友直接双击安装，可以构建独立的 Windows 桌面端：
+
+- **内置特性**：开箱内置 Node 22 与 SQLite 运行时（朋友无需安装 Node.js / pnpm）、Windows 原生目录选择器（添加项目可直接「浏览...」）、最小化到系统托盘后台挂机、任务拆单/验收完成系统桌面通知。
+
+```bash
+pnpm dev:desktop   # 构建并启动桌面端预览
+pnpm dist:win      # 打包 Windows 安装包与单文件便携版（输出在 packages/desktop/dist-release/）
+```
+
+打包产物位于 `packages/desktop/dist-release/`：
+- `Agent Fleet Setup 0.1.0.exe`：标准 Windows 安装向导（支持桌面与开始菜单快捷方式）
+- `Agent Fleet 0.1.0.exe`：免安装单文件便携版
+
+---
+
 ## 环境变量与安全说明
 
 - `AGENT_FLEET_HOST`：默认 `127.0.0.1`（仅本机可访问，防止未授权访问本机文件与 CLI 额度）

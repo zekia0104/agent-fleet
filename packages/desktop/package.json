@@ -1,0 +1,21 @@
+{
+  "name": "@agent-fleet/desktop",
+  "productName": "Agent Fleet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron desktop shell for Agent Fleet",
+  "author": "zekia0104",
+  "license": "MIT",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "electron .",
+    "dist:win": "node scripts/dist-win.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.12"
+  }
+}

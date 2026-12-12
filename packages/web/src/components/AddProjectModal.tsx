@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
+import { FolderOpen, X } from 'lucide-react';
 import type { CreateProjectInput, WorkerInfo } from '@agent-fleet/shared';
 
 interface AddProjectModalProps {
@@ -59,13 +59,34 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             {error && <div className="banner rose">{error}</div>}
             <div className="field">
               <label>本地绝对路径 *</label>
-              <input
-                className="input"
-                placeholder="例如：C:\Users\you\projects\my-repo 或 /home/you/my-repo"
-                value={rootPath}
-                onChange={(e) => setRootPath(e.target.value)}
-                required
-              />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="input"
+                  placeholder="例如：C:\Users\you\projects\my-repo 或 /home/you/my-repo"
+                  value={rootPath}
+                  onChange={(e) => setRootPath(e.target.value)}
+                  required
+                />
+                {window.agentFleetDesktop?.isDesktop && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ flexShrink: 0 }}
+                    onClick={async () => {
+                      const picked = await window.agentFleetDesktop?.pickDirectory();
+                      if (picked) {
+                        setRootPath(picked);
+                        if (!name.trim()) {
+                          const base = picked.split(/[\\/]+/).filter(Boolean).pop();
+                          if (base) setName(base);
+                        }
+                      }
+                    }}
+                  >
+                    <FolderOpen size={14} /> 浏览...
+                  </button>
+                )}
+              </div>
             </div>
             <div className="grid-2">
               <div className="field">
