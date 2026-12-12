@@ -727,3 +727,130 @@ button, input, textarea, select {
 .task-worker-select:focus {
   border-color: var(--accent);
 }
+
+/* Run strip items with delete button */
+.run-strip-item {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  max-width: 280px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.run-strip-item.active {
+  border-color: var(--accent);
+  background: var(--bg-3);
+}
+
+.run-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.run-del-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px 6px 4px;
+  background: transparent;
+  border: none;
+  color: var(--text-2);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.12s;
+}
+
+.run-del-btn:hover {
+  color: var(--rose);
+}
+
+/* Confirm dialog */
+.confirm-dialog {
+  width: min(460px, 100%);
+}
+
+/* Toast notifications */
+@keyframes toast-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) translateX(0);
+  }
+}
+
+.toast-stack {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--border-hi);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  animation: toast-slide-in 0.16s ease-out;
+}
+
+.toast-card.success { border-color: rgba(52, 211, 153, 0.5); }
+.toast-card.error { border-color: rgba(251, 113, 133, 0.55); }
+.toast-card.warning { border-color: rgba(251, 191, 36, 0.5); }
+.toast-card.info { border-color: rgba(56, 189, 248, 0.5); }
+
+.toast-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.toast-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text-0);
+}
+
+.toast-detail {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.toast-close {
+  background: transparent;
+  border: none;
+  color: var(--text-2);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.toast-close:hover {
+  color: var(--text-0);
+  background: var(--bg-3);
+}

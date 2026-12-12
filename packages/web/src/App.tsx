@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   Cpu,
@@ -7,6 +7,8 @@ import {
   Play,
   Rocket,
   Square,
+  Trash2,
+  X,
 } from 'lucide-react';
 import type {
   PlatformSettings,
@@ -17,10 +19,12 @@ import type {
 } from '@agent-fleet/shared';
 import { api } from './api';
 import { AddProjectModal } from './components/AddProjectModal';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { TaskGraph } from './components/TaskGraph';
 import { TaskInspector } from './components/TaskInspector';
+import { ToastStack, type ToastItem, type ToastKind } from './components/ToastStack';
 
 type WorkerMode = 'dsh-only' | 'dsh+codex' | 'codex-only' | 'all';
 
@@ -34,6 +38,14 @@ const WORKER_MODE_OPTIONS: Array<{
   { id: 'codex-only', label: '仅 Codex', allowedWorkerIds: ['codex'] },
   { id: 'all', label: '全部在线' },
 ];
+
+interface ConfirmRequest {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  variant?: 'danger' | 'primary';
+  onConfirm: () => Promise<void>;
+}
 
 const RUN_STATUS_TEXT: Record<RunRecord['status'], string> = {
   planning: '大脑规划中',
@@ -62,10 +74,32 @@ export const App: React.FC = () => {
   const [workerOverrides, setWorkerOverrides] = useState<Record<string, string>>({});
   const [creatingRun, setCreatingRun] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [confirmState, setConfirmState] = useState<ConfirmRequest | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const sseConnectedAtRef = useRef<number>(Date.now());
+  const toastCounterRef = useRef<number>(0);
 
   const [showAddProject, setShowAddProject] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+
+  const pushToast = useCallback((kind: ToastKind, title: string, detail?: string) => {
+    toastCounterRef.current += 1;
+    const id = `toast-${Date.now()}-${toastCounterRef.current}`;
+    setToasts((prev) => [...prev.slice(-4), { id, kind, title, detail }]);
+    const durationMs = kind === 'error' ? 7000 : 4500;
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, durationMs);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const requestConfirm = useCallback((req: ConfirmRequest) => {
+    setConfirmState(req);
+  }, []);
 
   const loadBootstrap = useCallback(async () => {
     const [s, w, p] = await Promise.all([
@@ -110,6 +144,7 @@ export const App: React.FC = () => {
     setSelectedTaskId(undefined);
     setWorkerOverrides({});
     if (!selectedRunId) return;
+    sseConnectedAtRef.current = Date.now();
     const unsub = api.subscribeRunEvents(selectedRunId, (ev) => {
       setEvents((prev) => (prev.some((x) => x.id === ev.id) ? prev : [...prev, ev]));
       if (
@@ -123,19 +158,44 @@ export const App: React.FC = () => {
       ) {
         void refreshSelectedRun(selectedRunId);
       }
+
+      const eventTime = Date.parse(ev.createdAt);
+      const isLiveEvent = Number.isFinite(eventTime)
+        ? eventTime >= sseConnectedAtRef.current - 1500
+        : true;
+      if (!isLiveEvent) return;
+
+      if (ev.type === 'plan_ready') {
+        pushToast('info', '方案已拆解完成', ev.message);
+      } else if (ev.type === 'error') {
+        pushToast('error', '执行出现异常', ev.message);
+      } else if (ev.type === 'run_status') {
+        const status = ev.payload?.status;
+        if (status === 'awaiting_merge') {
+          pushToast('success', '全部子任务已通过验收', '可以点击「一键合并全部分支」完成交付');
+        } else if (status === 'completed') {
+          pushToast('success', '任务运行已全部完成', ev.message);
+        } else if (status === 'failed') {
+          pushToast('error', '任务运行失败', ev.message);
+        } else if (status === 'cancelled') {
+          pushToast('warning', '任务已取消', ev.message);
+        } else if (status === 'paused') {
+          pushToast('warning', '任务已暂停', ev.message);
+        }
+      }
     });
     return unsub;
-  }, [selectedRunId, refreshSelectedRun]);
+  }, [selectedRunId, refreshSelectedRun, pushToast]);
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId);
   const selectedRun = runs.find((r) => r.id === selectedRunId);
   const selectedTask = selectedRun?.tasks.find((t) => t.id === selectedTaskId);
   const activeBrain = settings?.brains.find((b) => b.id === settings.activeBrainId);
+  const abnormalRuns = runs.filter((r) => r.status === 'failed' || r.status === 'cancelled');
 
   async function handleStartRun() {
     if (!selectedProject || !goal.trim()) return;
     setCreatingRun(true);
-    setToast(null);
     try {
       const selectedMode = WORKER_MODE_OPTIONS.find((m) => m.id === workerMode);
       const run = await api.createRun({
@@ -148,25 +208,67 @@ export const App: React.FC = () => {
       setGoal('');
       setRuns((prev) => [run, ...prev]);
       setSelectedRunId(run.id);
+      pushToast('info', '已下发给顶层大脑', `正在为 ${selectedProject.name} 拆解方案...`);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : String(err));
+      pushToast('error', '下发任务失败', err instanceof Error ? err.message : String(err));
     } finally {
       setCreatingRun(false);
     }
   }
 
-  async function runAction(fn: () => Promise<unknown>, successMsg?: string) {
+  async function runAction(fn: () => Promise<unknown>, successTitle?: string, successDetail?: string) {
     setActionBusy(true);
-    setToast(null);
     try {
       await fn();
-      if (successMsg) setToast(successMsg);
+      if (successTitle) pushToast('success', successTitle, successDetail);
       await refreshSelectedRun(selectedRunId);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : String(err));
+      pushToast('error', '操作失败', err instanceof Error ? err.message : String(err));
     } finally {
       setActionBusy(false);
     }
+  }
+
+  function handleDeleteRun(run: RunRecord) {
+    requestConfirm({
+      title: '删除任务记录',
+      message: `确定要删除任务「${run.goal}」(${run.id}) 吗？\n这会移除该任务的历史记录、事件流和未合并的临时 Worktree 分支（不会删除项目主目录代码）。`,
+      confirmLabel: '确认删除',
+      variant: 'danger',
+      onConfirm: async () => {
+        await api.deleteRun(run.id);
+        setRuns((prev) => {
+          const next = prev.filter((r) => r.id !== run.id);
+          if (selectedRunId === run.id) {
+            setSelectedRunId(next[0]?.id);
+          }
+          return next;
+        });
+        pushToast('success', '已删除任务记录', `${run.id}`);
+      },
+    });
+  }
+
+  function handleCleanupAbnormalRuns() {
+    if (!selectedProject || abnormalRuns.length === 0) return;
+    requestConfirm({
+      title: '批量清理异常任务',
+      message: `确定要清理项目「${selectedProject.name}」下的 ${abnormalRuns.length} 条异常/已取消任务记录吗？\n对应的临时 Worktree 分支和日志会一并清理，正常完成和待审批的任务会保留。`,
+      confirmLabel: `清理 ${abnormalRuns.length} 条异常记录`,
+      variant: 'danger',
+      onConfirm: async () => {
+        const res = await api.cleanupAbnormalRuns(selectedProject.id);
+        const deletedSet = new Set(res.deletedIds);
+        setRuns((prev) => {
+          const next = prev.filter((r) => !deletedSet.has(r.id));
+          if (selectedRunId && deletedSet.has(selectedRunId)) {
+            setSelectedRunId(next[0]?.id);
+          }
+          return next;
+        });
+        pushToast('success', `已清理 ${res.deletedCount} 条异常任务`);
+      },
+    });
   }
 
   return (
@@ -177,13 +279,23 @@ export const App: React.FC = () => {
         workers={workers}
         onSelectProject={setSelectedProjectId}
         onAddProject={() => setShowAddProject(true)}
-        onDeleteProject={async (id) => {
-          await api.deleteProject(id);
-          const remaining = projects.filter((p) => p.id !== id);
-          setProjects(remaining);
-          if (selectedProjectId === id) {
-            setSelectedProjectId(remaining[0]?.id);
-          }
+        onDeleteProject={(id) => {
+          const target = projects.find((p) => p.id === id);
+          requestConfirm({
+            title: '移除项目',
+            message: `确定从 Agent Fleet 移除项目「${target?.name ?? id}」吗？\n只会移除平台里的项目与历史记录，不会删除你电脑上的本地文件夹。`,
+            confirmLabel: '确认移除',
+            variant: 'danger',
+            onConfirm: async () => {
+              await api.deleteProject(id);
+              const remaining = projects.filter((p) => p.id !== id);
+              setProjects(remaining);
+              if (selectedProjectId === id) {
+                setSelectedProjectId(remaining[0]?.id);
+              }
+              pushToast('success', '已移除项目', target?.name);
+            },
+          });
         }}
         onOpenSettings={() => setShowSettings(true)}
       />
@@ -265,32 +377,49 @@ export const App: React.FC = () => {
 
             {runs.length > 0 && (
               <div className="run-strip">
-                {runs.map((r) => (
+                {runs.map((r) => {
+                  const canDelete = r.status !== 'running' && r.status !== 'planning';
+                  return (
+                    <div
+                      key={r.id}
+                      className={`run-strip-item ${r.id === selectedRunId ? 'active' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        className="run-pill-main"
+                        onClick={() => setSelectedRunId(r.id)}
+                      >
+                        <span className={`pill pill-${r.status}`}>{RUN_STATUS_TEXT[r.status]}</span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 12 }}>
+                          {r.goal}
+                        </span>
+                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          className="run-del-btn"
+                          title="删除此任务记录"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteRun(r);
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {abnormalRuns.length > 0 && (
                   <button
-                    key={r.id}
-                    className={`run-pill-btn ${r.id === selectedRunId ? 'active' : ''}`}
-                    onClick={() => setSelectedRunId(r.id)}
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    style={{ marginLeft: 'auto', flexShrink: 0 }}
+                    onClick={handleCleanupAbnormalRuns}
                   >
-                    <span className={`pill pill-${r.status}`}>{RUN_STATUS_TEXT[r.status]}</span>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 12 }}>
-                      {r.goal}
-                    </span>
+                    <Trash2 size={12} /> 清理异常 ({abnormalRuns.length})
                   </button>
-                ))}
-              </div>
-            )}
-
-            {toast && (
-              <div
-                style={{
-                  padding: '8px 18px',
-                  background: 'var(--amber-dim)',
-                  color: 'var(--amber)',
-                  fontSize: 12.5,
-                  borderBottom: '1px solid var(--border)',
-                }}
-              >
-                {toast}
+                )}
               </div>
             )}
 
@@ -321,7 +450,7 @@ export const App: React.FC = () => {
                           <button
                             className="btn btn-sm"
                             disabled={actionBusy}
-                            onClick={() => runAction(() => api.pauseRun(selectedRun.id))}
+                            onClick={() => runAction(() => api.pauseRun(selectedRun.id), '已暂停任务调度')}
                           >
                             <Pause size={12} /> 暂停
                           </button>
@@ -330,7 +459,7 @@ export const App: React.FC = () => {
                           <button
                             className="btn btn-sm btn-primary"
                             disabled={actionBusy}
-                            onClick={() => runAction(() => api.resumeRun(selectedRun.id))}
+                            onClick={() => runAction(() => api.resumeRun(selectedRun.id), '已恢复任务调度')}
                           >
                             <Play size={12} /> 继续
                           </button>
@@ -341,9 +470,27 @@ export const App: React.FC = () => {
                           <button
                             className="btn btn-sm btn-danger"
                             disabled={actionBusy}
-                            onClick={() => runAction(() => api.cancelRun(selectedRun.id))}
+                            onClick={() =>
+                              requestConfirm({
+                                title: '取消当前任务',
+                                message: `确定要取消任务「${selectedRun.goal}」吗？正在运行中的工人进程会被立即终止。`,
+                                confirmLabel: '确认取消',
+                                variant: 'danger',
+                                onConfirm: () =>
+                                  runAction(() => api.cancelRun(selectedRun.id), '已取消当前任务'),
+                              })
+                            }
                           >
                             <Square size={12} /> 取消
+                          </button>
+                        )}
+                        {selectedRun.status !== 'running' && selectedRun.status !== 'planning' && (
+                          <button
+                            className="btn btn-sm btn-danger"
+                            disabled={actionBusy}
+                            onClick={() => handleDeleteRun(selectedRun)}
+                          >
+                            <Trash2 size={12} /> 删除记录
                           </button>
                         )}
                       </div>
@@ -389,7 +536,7 @@ export const App: React.FC = () => {
                                     : undefined;
                                   await api.approveRun(selectedRun.id, payload);
                                   setWorkerOverrides({});
-                                })
+                                }, '已批准方案', '正在按 DAG 派发工人并行执行')
                               }
                             >
                               <Check size={13} /> 批准方案并开始派工
@@ -437,6 +584,8 @@ export const App: React.FC = () => {
                   task={selectedTask}
                   events={events}
                   onTaskChanged={() => void refreshSelectedRun(selectedRunId)}
+                  onNotify={pushToast}
+                  onRequestConfirm={requestConfirm}
                 />
               </div>
             ) : (
@@ -467,6 +616,7 @@ export const App: React.FC = () => {
             const proj = await api.createProject(input);
             setProjects((prev) => [proj, ...prev]);
             setSelectedProjectId(proj.id);
+            pushToast('success', '项目已添加', `${proj.name} (${proj.isGitRepo ? 'Git 模式' : '普通目录'})`);
           }}
           onClose={() => setShowAddProject(false)}
         />
@@ -479,10 +629,35 @@ export const App: React.FC = () => {
             const saved = await api.saveSettings(next);
             setSettings(saved);
             setWorkers(await api.listWorkers());
+            pushToast('success', '设置已保存', '大脑与工人池配置已更新');
           }}
           onClose={() => setShowSettings(false)}
         />
       )}
+
+      {confirmState && (
+        <ConfirmDialog
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          variant={confirmState.variant}
+          busy={confirmBusy}
+          onCancel={() => setConfirmState(null)}
+          onConfirm={async () => {
+            setConfirmBusy(true);
+            try {
+              await confirmState.onConfirm();
+              setConfirmState(null);
+            } catch (err) {
+              pushToast('error', '操作失败', err instanceof Error ? err.message : String(err));
+            } finally {
+              setConfirmBusy(false);
+            }
+          }}
+        />
+      )}
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 };

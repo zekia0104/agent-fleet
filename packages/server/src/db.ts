@@ -411,6 +411,11 @@ export class FleetDatabase {
     return this.getRun(id);
   }
 
+  deleteRun(id: string): boolean {
+    const res = this.db.prepare('DELETE FROM runs WHERE id = ?').run(id);
+    return Number(res.changes) > 0;
+  }
+
   private mapRun(row: Record<string, unknown>, tasks: TaskRecord[]): RunRecord {
     const parsedAllowed = safeJsonParse<string[] | undefined>(
       row.allowed_worker_ids_json as string | null | undefined,
@@ -452,6 +457,11 @@ export class FleetDatabase {
       .prepare('SELECT * FROM tasks WHERE id = ?')
       .get(id) as Record<string, unknown> | undefined;
     return row ? this.mapTask(row) : undefined;
+  }
+
+  deleteTask(id: string): boolean {
+    const res = this.db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+    return Number(res.changes) > 0;
   }
 
   replaceRunTasks(

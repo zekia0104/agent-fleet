@@ -891,4 +891,89 @@ export class Orchestrator {
       message: `Discarded worktree for [${task.key}].`,
     });
   }
+
+  async deleteRun(runId: string): Promise<{ deleted: boolean }> {
+    const run = this.db.getRun(runId);
+    if (!run) throw new Error(`Run not found: ${runId}`);
+    const hasActiveTask = run.tasks.some((t) => this.activeTaskControllers.has(t.id));
+    if (run.status === 'planning' || run.status === 'running' || hasActiveTask) {
+      throw new Error('无法删除正在执行中的任务，请先取消或暂停后再删除。');
+    }
+
+    const project = this.db.getProject(run.projectId);
+    if (project) {
+      for (const task of run.tasks) {
+        if (!task.merged && (task.worktreePath || task.branchName)) {
+          try {
+            await removeTaskWorktree(project.rootPath, task.worktreePath, task.branchName, true);
+          } catch {
+            // Ignore stale or missing worktree cleanup failures during deletion
+          }
+        }
+      }
+    }
+
+    this.activeRunIds.delete(runId);
+    return { deleted: this.db.deleteRun(runId) };
+  }
+
+  async deleteAbnormalRuns(
+    projectId?: string,
+  ): Promise<{ deletedCount: number; deletedIds: string[] }> {
+    const abnormal = this.db
+      .listRuns(projectId)
+      .filter((r) => r.status === 'failed' || r.status === 'cancelled');
+    const deletedIds: string[] = [];
+    for (const run of abnormal) {
+      const res = await this.deleteRun(run.id);
+      if (res.deleted) {
+        deletedIds.push(run.id);
+      }
+    }
+    return { deletedCount: deletedIds.length, deletedIds };
+  }
+
+  async deleteTask(taskId: string): Promise<{ deleted: boolean; runId: string }> {
+    const task = this.db.getTask(taskId);
+    if (!task) throw new Error(`Task not found: ${taskId}`);
+    if (
+      this.activeTaskControllers.has(task.id) ||
+      task.status === 'queued' ||
+      task.status === 'running' ||
+      task.status === 'verifying' ||
+      task.status === 'reviewing'
+    ) {
+      throw new Error('无法删除正在执行中的子任务，请先取消后再删除。');
+    }
+
+    const run = this.db.getRun(task.runId);
+    const project = run ? this.db.getProject(run.projectId) : undefined;
+    if (project && !task.merged && (task.worktreePath || task.branchName)) {
+      try {
+        await removeTaskWorktree(project.rootPath, task.worktreePath, task.branchName, true);
+      } catch {
+        // Ignore stale or missing worktree cleanup failures
+      }
+    }
+
+    if (run) {
+      for (const sibling of run.tasks) {
+        if (sibling.id !== task.id && sibling.dependsOn.includes(task.key)) {
+          this.db.updateTask(sibling.id, {
+            dependsOn: sibling.dependsOn.filter((k) => k !== task.key),
+          });
+        }
+      }
+    }
+
+    const deleted = this.db.deleteTask(task.id);
+    if (deleted) {
+      this.events.emit({
+        runId: task.runId,
+        type: 'task_status',
+        message: `已删除异常子任务 [${task.key}] ${task.title}`,
+      });
+    }
+    return { deleted, runId: task.runId };
+  }
 }

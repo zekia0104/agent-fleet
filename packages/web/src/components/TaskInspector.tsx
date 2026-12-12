@@ -11,17 +11,28 @@ import {
 } from 'lucide-react';
 import type { RunEvent, TaskDiffResponse, TaskRecord } from '@agent-fleet/shared';
 import { api } from '../api';
+import type { ToastKind } from './ToastStack';
 
 interface TaskInspectorProps {
   task?: TaskRecord;
   events: RunEvent[];
   onTaskChanged: () => void;
+  onNotify?: (kind: ToastKind, title: string, detail?: string) => void;
+  onRequestConfirm?: (opts: {
+    title: string;
+    message: string;
+    confirmLabel: string;
+    variant?: 'danger' | 'primary';
+    onConfirm: () => Promise<void>;
+  }) => void;
 }
 
 export const TaskInspector: React.FC<TaskInspectorProps> = ({
   task,
   events,
   onTaskChanged,
+  onNotify,
+  onRequestConfirm,
 }) => {
   const [tab, setTab] = useState<'stream' | 'verify' | 'diff'>('stream');
   const [diff, setDiff] = useState<TaskDiffResponse | null>(null);
@@ -88,9 +99,12 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
     try {
       await api.sendHumanMessage(task.id, { message: humanInput.trim(), resumeTask: true });
       setHumanInput('');
+      onNotify?.('info', `已向 [${task.key}] 发送指导消息`, '工人将继续执行并重新验收');
       onTaskChanged();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setNotice(msg);
+      onNotify?.('error', '发送指导失败', msg);
     } finally {
       setBusy(false);
     }
@@ -102,9 +116,12 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
     setNotice(null);
     try {
       await api.retryTask(task.id);
+      onNotify?.('info', `子任务 [${task.key}] 已重新入队`);
       onTaskChanged();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setNotice(msg);
+      onNotify?.('error', '重跑失败', msg);
     } finally {
       setBusy(false);
     }
@@ -117,28 +134,82 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
     try {
       const res = await api.mergeTask(task.id);
       setNotice(res.message);
+      onNotify?.(res.merged ? 'success' : 'error', res.merged ? `已合并 [${task.key}]` : '合并冲突', res.message);
       onTaskChanged();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setNotice(msg);
+      onNotify?.('error', '合并失败', msg);
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleDiscard() {
+  async function executeDiscard() {
     if (!task) return;
     setBusy(true);
     setNotice(null);
     try {
       await api.discardTask(task.id);
       setNotice('已丢弃该子任务 worktree 分支。');
+      onNotify?.('warning', `已丢弃 [${task.key}] 的临时分支`);
       setDiff(null);
       onTaskChanged();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setNotice(msg);
+      onNotify?.('error', '丢弃失败', msg);
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleDiscard() {
+    if (!task) return;
+    if (onRequestConfirm) {
+      onRequestConfirm({
+        title: `丢弃子任务 [${task.key}] 分支`,
+        message: `确定丢弃子任务 [${task.key}] (${task.title}) 的独立 Worktree 与改动吗？此操作无法撤销。`,
+        confirmLabel: '确认丢弃',
+        variant: 'danger',
+        onConfirm: executeDiscard,
+      });
+      return;
+    }
+    void executeDiscard();
+  }
+
+  async function executeDeleteTask() {
+    if (!task) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api.deleteTask(task.id);
+      onNotify?.('success', `已删除异常子任务 [${task.key}]`);
+      setDiff(null);
+      onTaskChanged();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setNotice(msg);
+      onNotify?.('error', '删除子任务失败', msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleDeleteTask() {
+    if (!task) return;
+    if (onRequestConfirm) {
+      onRequestConfirm({
+        title: `删除异常子任务 [${task.key}]`,
+        message: `确定删除子任务「${task.title}」(${task.key}) 吗？\n若后续子任务依赖它，依赖关系会自动解除，临时 Worktree 分支也会一并清理。`,
+        confirmLabel: '确认删除',
+        variant: 'danger',
+        onConfirm: executeDeleteTask,
+      });
+      return;
+    }
+    void executeDeleteTask();
   }
 
   function renderColoredDiff(raw: string) {
@@ -194,6 +265,13 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
             {task.worktreePath && !task.merged && (
               <button className="btn btn-sm btn-danger" onClick={handleDiscard} disabled={busy}>
                 <Trash2 size={12} /> 丢弃
+              </button>
+            )}
+            {(task.status === 'failed' ||
+              task.status === 'cancelled' ||
+              task.status === 'needs_human') && (
+              <button className="btn btn-sm btn-danger" onClick={handleDeleteTask} disabled={busy}>
+                <Trash2 size={12} /> 删除子任务
               </button>
             )}
           </div>

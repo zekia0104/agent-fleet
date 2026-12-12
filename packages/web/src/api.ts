@@ -67,6 +67,13 @@ export const api = {
     request<RunRecord>(`/api/runs/${encodeURIComponent(id)}/resume`, { method: 'POST' }),
   cancelRun: (id: string) =>
     request<RunRecord>(`/api/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  deleteRun: (id: string) =>
+    request<{ deleted: boolean }>(`/api/runs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  cleanupAbnormalRuns: (projectId?: string) =>
+    request<{ deletedCount: number; deletedIds: string[] }>('/api/runs/cleanup-abnormal', {
+      method: 'POST',
+      body: JSON.stringify(projectId ? { projectId } : {}),
+    }),
   mergeRunAll: (id: string) =>
     request<{
       results: Array<{
@@ -95,6 +102,10 @@ export const api = {
   discardTask: (taskId: string) =>
     request<{ discarded: boolean }>(`/api/tasks/${encodeURIComponent(taskId)}/discard`, {
       method: 'POST',
+    }),
+  deleteTask: (taskId: string) =>
+    request<{ deleted: boolean; runId: string }>(`/api/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE',
     }),
 
   subscribeRunEvents(runId: string, onEvent: (ev: RunEvent) => void): () => void {

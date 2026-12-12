@@ -232,3 +232,99 @@ test('Orchestrator clamps subtask workerId to allowedWorkerIds', async () => {
     fs.rmSync(repoDir, { recursive: true, force: true });
   }
 });
+
+test('Orchestrator deleteRun, deleteAbnormalRuns, and deleteTask clean up cleanly', async () => {
+  const repoDir = createTempGitRepo();
+  const db = new FleetDatabase(':memory:');
+  const events = new RunEventBus(db);
+  const worker = new MockWorker();
+  const orchestrator = new Orchestrator(db, events, new MockBrain(), new MockRegistry(worker));
+
+  try {
+    const project = db.createProject({
+      name: 'cleanup-sample',
+      rootPath: repoDir,
+      isGitRepo: true,
+      defaultBranch: 'main',
+      defaultVerifyCommands: [],
+      preferredWorkerId: 'dsh',
+    });
+
+    const failedRun = db.createRun({
+      projectId: project.id,
+      goal: 'Failed run',
+      autoApprove: false,
+    });
+    db.updateRun(failedRun.id, { status: 'failed', error: 'Boom' });
+    db.replaceRunTasks(failedRun.id, [
+      {
+        key: 'T1',
+        title: 'Failed step',
+        description: 'broken',
+        workerId: 'dsh',
+        dependsOn: [],
+        verifyCommands: [],
+        maxRetries: 2,
+      },
+      {
+        key: 'T2',
+        title: 'Downstream step',
+        description: 'waits on T1',
+        workerId: 'dsh',
+        dependsOn: ['T1'],
+        verifyCommands: [],
+        maxRetries: 2,
+      },
+    ]);
+
+    const t1 = db.listTasksByRun(failedRun.id).find((t) => t.key === 'T1')!;
+    db.updateTask(t1.id, { status: 'failed' });
+
+    // Deleting failed subtask T1 strips T1 from T2.dependsOn
+    const delTaskRes = await orchestrator.deleteTask(t1.id);
+    assert.equal(delTaskRes.deleted, true);
+    const remainingTasks = db.listTasksByRun(failedRun.id);
+    assert.equal(remainingTasks.length, 1);
+    assert.deepEqual(remainingTasks[0].dependsOn, []);
+
+    const cancelledRun = db.createRun({
+      projectId: project.id,
+      goal: 'Cancelled run',
+      autoApprove: false,
+    });
+    db.updateRun(cancelledRun.id, { status: 'cancelled' });
+
+    const completedRun = db.createRun({
+      projectId: project.id,
+      goal: 'Completed run',
+      autoApprove: false,
+    });
+    db.updateRun(completedRun.id, { status: 'completed' });
+
+    const runningRun = db.createRun({
+      projectId: project.id,
+      goal: 'Active run',
+      autoApprove: false,
+    });
+    db.updateRun(runningRun.id, { status: 'running' });
+
+    // Refuses active running run
+    await assert.rejects(() => orchestrator.deleteRun(runningRun.id), /无法删除正在执行中的任务/);
+
+    // Cleanup removes failed + cancelled while preserving completed + running
+    const cleanup = await orchestrator.deleteAbnormalRuns(project.id);
+    assert.equal(cleanup.deletedCount, 2);
+    assert.equal(db.getRun(failedRun.id), undefined);
+    assert.equal(db.getRun(cancelledRun.id), undefined);
+    assert.ok(db.getRun(completedRun.id));
+    assert.ok(db.getRun(runningRun.id));
+
+    // Delete completed run individually
+    const delCompleted = await orchestrator.deleteRun(completedRun.id);
+    assert.equal(delCompleted.deleted, true);
+    assert.equal(db.getRun(completedRun.id), undefined);
+  } finally {
+    db.close();
+    fs.rmSync(repoDir, { recursive: true, force: true });
+  }
+});

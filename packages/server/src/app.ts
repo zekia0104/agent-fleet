@@ -136,6 +136,19 @@ export function createApp(deps: {
     }),
   );
 
+  app.post(
+    '/api/runs/cleanup-abnormal',
+    asyncHandler(async (req, res) => {
+      const body = (req.body ?? {}) as { projectId?: string };
+      const result = await orchestrator.deleteAbnormalRuns(
+        typeof body.projectId === 'string' && body.projectId.trim()
+          ? body.projectId.trim()
+          : undefined,
+      );
+      res.json(result);
+    }),
+  );
+
   app.get('/api/runs/:id', (req, res) => {
     const run = db.getRun(req.params.id);
     if (!run) {
@@ -144,6 +157,14 @@ export function createApp(deps: {
     }
     res.json(run);
   });
+
+  app.delete(
+    '/api/runs/:id',
+    asyncHandler(async (req, res) => {
+      const result = await orchestrator.deleteRun(req.params.id);
+      res.json(result);
+    }),
+  );
 
   app.post(
     '/api/runs/:id/approve',
@@ -264,6 +285,14 @@ export function createApp(deps: {
     asyncHandler(async (req, res) => {
       await orchestrator.discardTaskWorktree(req.params.id);
       res.json({ discarded: true });
+    }),
+  );
+
+  app.delete(
+    '/api/tasks/:id',
+    asyncHandler(async (req, res) => {
+      const result = await orchestrator.deleteTask(req.params.id);
+      res.json(result);
     }),
   );
 
