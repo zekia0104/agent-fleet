@@ -3,6 +3,8 @@ import {
   Check,
   Cpu,
   GitMerge,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
   Play,
   Rocket,
@@ -74,6 +76,7 @@ export const App: React.FC = () => {
   const [workerOverrides, setWorkerOverrides] = useState<Record<string, string>>({});
   const [creatingRun, setCreatingRun] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmRequest | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -316,7 +319,25 @@ export const App: React.FC = () => {
               大脑: <strong style={{ color: 'var(--text-0)' }}>{activeBrain?.name ?? '未配置'}</strong>
             </span>
             {selectedRun && (
-              <span className="tag">总消耗: {selectedRun.totalTokenUsage.totalTokens} tok</span>
+              <>
+                <span className="tag">总消耗: {selectedRun.totalTokenUsage.totalTokens} tok</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setInspectorOpen((prev) => !prev)}
+                  title={inspectorOpen ? '收起右侧事件流与详情面板' : '展开右侧事件流与详情面板'}
+                >
+                  {inspectorOpen ? (
+                    <>
+                      <PanelRightClose size={13} /> 收起事件流
+                    </>
+                  ) : (
+                    <>
+                      <PanelRightOpen size={13} /> 展开事件流 ({events.length})
+                    </>
+                  )}
+                </button>
+              </>
             )}
           </div>
         </header>
@@ -424,7 +445,7 @@ export const App: React.FC = () => {
             )}
 
             {selectedRun ? (
-              <div className="workspace-split">
+              <div className={`workspace-split ${inspectorOpen ? '' : 'inspector-collapsed'}`}>
                 <section className="pane pane-left">
                   <div className="pane-scroll">
                     <div
@@ -569,7 +590,10 @@ export const App: React.FC = () => {
                     <TaskGraph
                       tasks={selectedRun.tasks}
                       selectedTaskId={selectedTaskId}
-                      onSelectTask={setSelectedTaskId}
+                      onSelectTask={(taskId) => {
+                        setSelectedTaskId(taskId);
+                        setInspectorOpen(true);
+                      }}
                       editable={selectedRun.status === 'awaiting_approval'}
                       workers={workers}
                       workerOverrides={workerOverrides}
@@ -580,13 +604,16 @@ export const App: React.FC = () => {
                   </div>
                 </section>
 
-                <TaskInspector
-                  task={selectedTask}
-                  events={events}
-                  onTaskChanged={() => void refreshSelectedRun(selectedRunId)}
-                  onNotify={pushToast}
-                  onRequestConfirm={requestConfirm}
-                />
+                {inspectorOpen && (
+                  <TaskInspector
+                    task={selectedTask}
+                    events={events}
+                    onTaskChanged={() => void refreshSelectedRun(selectedRunId)}
+                    onNotify={pushToast}
+                    onRequestConfirm={requestConfirm}
+                    onCollapse={() => setInspectorOpen(false)}
+                  />
+                )}
               </div>
             ) : (
               <div className="empty-state">

@@ -249,6 +249,14 @@ button, input, textarea, select {
   overflow: hidden;
 }
 
+.workspace-split.inspector-collapsed {
+  grid-template-columns: 1fr;
+}
+
+.workspace-split.inspector-collapsed .pane-left {
+  border-right: none;
+}
+
 .pane {
   display: flex;
   flex-direction: column;
@@ -497,10 +505,17 @@ button, input, textarea, select {
 /* Inspector Tabs */
 .tabs {
   display: flex;
-  gap: 4px;
-  padding: 10px 16px 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 0 16px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-1);
+}
+
+.tabs-left {
+  display: flex;
+  gap: 4px;
 }
 
 .tab-btn {

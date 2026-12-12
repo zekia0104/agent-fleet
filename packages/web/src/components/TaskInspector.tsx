@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   GitMerge,
   MessageSquare,
+  PanelRightClose,
   RefreshCw,
   Send,
   Terminal,
@@ -25,6 +26,7 @@ interface TaskInspectorProps {
     variant?: 'danger' | 'primary';
     onConfirm: () => Promise<void>;
   }) => void;
+  onCollapse?: () => void;
 }
 
 export const TaskInspector: React.FC<TaskInspectorProps> = ({
@@ -33,6 +35,7 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
   onTaskChanged,
   onNotify,
   onRequestConfirm,
+  onCollapse,
 }) => {
   const [tab, setTab] = useState<'stream' | 'verify' | 'diff'>('stream');
   const [diff, setDiff] = useState<TaskDiffResponse | null>(null);
@@ -68,7 +71,19 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
     return (
       <div className="pane">
         <div className="tabs">
-          <button className="tab-btn active">全局事件流 ({events.length})</button>
+          <div className="tabs-left">
+            <button className="tab-btn active">全局事件流 ({events.length})</button>
+          </div>
+          {onCollapse && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onCollapse}
+              title="收起右侧面板"
+            >
+              <PanelRightClose size={14} /> 收起
+            </button>
+          )}
         </div>
         <div className="pane-scroll">
           {events.length === 0 ? (
@@ -296,15 +311,27 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
       </div>
 
       <div className="tabs">
-        <button className={`tab-btn ${tab === 'stream' ? 'active' : ''}`} onClick={() => setTab('stream')}>
-          实时执行流 ({taskEvents.length})
-        </button>
-        <button className={`tab-btn ${tab === 'verify' ? 'active' : ''}`} onClick={() => setTab('verify')}>
-          验收与大脑 Review
-        </button>
-        <button className={`tab-btn ${tab === 'diff' ? 'active' : ''}`} onClick={() => setTab('diff')}>
-          Git Diff
-        </button>
+        <div className="tabs-left">
+          <button className={`tab-btn ${tab === 'stream' ? 'active' : ''}`} onClick={() => setTab('stream')}>
+            实时执行流 ({taskEvents.length})
+          </button>
+          <button className={`tab-btn ${tab === 'verify' ? 'active' : ''}`} onClick={() => setTab('verify')}>
+            验收与大脑 Review
+          </button>
+          <button className={`tab-btn ${tab === 'diff' ? 'active' : ''}`} onClick={() => setTab('diff')}>
+            Git Diff
+          </button>
+        </div>
+        {onCollapse && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onCollapse}
+            title="收起右侧面板"
+          >
+            <PanelRightClose size={14} /> 收起
+          </button>
+        )}
       </div>
 
       <div className="pane-scroll">
