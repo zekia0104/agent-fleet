@@ -1,10 +1,14 @@
 import React from 'react';
-import { validateAndLayerDag, type TaskRecord } from '@agent-fleet/shared';
+import { validateAndLayerDag, type TaskRecord, type WorkerInfo } from '@agent-fleet/shared';
 
 interface TaskGraphProps {
   tasks: TaskRecord[];
   selectedTaskId?: string;
   onSelectTask: (taskId: string) => void;
+  editable?: boolean;
+  workers?: WorkerInfo[];
+  workerOverrides?: Record<string, string>;
+  onChangeTaskWorker?: (taskKey: string, workerId: string) => void;
 }
 
 const STATUS_LABELS: Record<TaskRecord['status'], string> = {
@@ -23,6 +27,10 @@ export const TaskGraph: React.FC<TaskGraphProps> = ({
   tasks,
   selectedTaskId,
   onSelectTask,
+  editable = false,
+  workers = [],
+  workerOverrides = {},
+  onChangeTaskWorker,
 }) => {
   if (tasks.length === 0) {
     return (
@@ -66,7 +74,22 @@ export const TaskGraph: React.FC<TaskGraphProps> = ({
                   </div>
                   <div className="task-title">{task.title}</div>
                   <div className="task-meta">
-                    <span className="tag">{task.workerId}</span>
+                    {editable && workers.length > 0 && onChangeTaskWorker ? (
+                      <select
+                        className="task-worker-select"
+                        value={workerOverrides[task.key] ?? task.workerId}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => onChangeTaskWorker(task.key, e.target.value)}
+                      >
+                        {workers.map((w) => (
+                          <option key={w.id} value={w.id}>
+                            {w.id}{w.available ? '' : ' (未检测到)'}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="tag">{task.workerId}</span>
+                    )}
                     {task.attemptCount > 0 && (
                       <span className="tag">
                         尝试 {task.attemptCount}/{task.maxRetries + 1}

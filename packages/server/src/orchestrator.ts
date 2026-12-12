@@ -63,23 +63,35 @@ export class Orchestrator {
     }
     const settings = this.db.getSettings();
     const brain = this.resolveBrain(input.brainId);
+    const cleanedAllowed = input.allowedWorkerIds
+      ?.map((s) => s.trim())
+      .filter(Boolean);
+    const allowedWorkerIds =
+      cleanedAllowed && cleanedAllowed.length > 0 ? Array.from(new Set(cleanedAllowed)) : undefined;
 
     const run = this.db.createRun({
       projectId: project.id,
       goal: input.goal.trim(),
       autoApprove: Boolean(input.autoApprove),
       brainId: brain.id,
+      allowedWorkerIds,
     });
 
     this.events.emit({
       runId: run.id,
       type: 'run_status',
       message: `Run created. Planning with brain "${brain.name}"...`,
-      payload: { status: 'planning', brainId: brain.id },
+      payload: { status: 'planning', brainId: brain.id, allowedWorkerIds },
     });
 
     // Run planning asynchronously so HTTP POST returns immediately with the run id
-    void this.executePlanning(run.id, project, brain, input.preferredWorkerId || project.preferredWorkerId || settings.defaultWorkerId);
+    void this.executePlanning(
+      run.id,
+      project,
+      brain,
+      input.preferredWorkerId || project.preferredWorkerId || settings.defaultWorkerId,
+      allowedWorkerIds,
+    );
     return run;
   }
 
@@ -88,16 +100,28 @@ export class Orchestrator {
     project: ProjectRecord,
     brain: BrainConfig,
     defaultWorkerId: string,
+    allowedWorkerIds?: string[],
   ): Promise<void> {
     const settings = this.db.getSettings();
     try {
-      const [repoOverview, availableWorkers] = await Promise.all([
+      const [repoOverview, allWorkers] = await Promise.all([
         getRepoOverview(project.rootPath),
         this.workers.listWorkers(settings.customWorkers),
       ]);
 
       const run = this.db.getRun(runId);
       if (!run || run.status === 'cancelled') return;
+
+      const allowedSet =
+        allowedWorkerIds && allowedWorkerIds.length > 0 ? new Set(allowedWorkerIds) : undefined;
+      const filteredWorkers = allowedSet
+        ? allWorkers.filter((w) => allowedSet.has(w.id))
+        : allWorkers;
+      const availableWorkers = filteredWorkers.length > 0 ? filteredWorkers : allWorkers;
+      const effectiveDefaultWorkerId =
+        allowedSet && !allowedSet.has(defaultWorkerId)
+          ? allowedWorkerIds![0]
+          : defaultWorkerId;
 
       const planRes = await this.brainClient.planGoal({
         brain,
@@ -107,12 +131,21 @@ export class Orchestrator {
         repoOverview,
         defaultVerifyCommands: project.defaultVerifyCommands,
         availableWorkers,
-        defaultWorkerId,
+        defaultWorkerId: effectiveDefaultWorkerId,
       });
 
       this.addRunTokens(runId, planRes.usage);
 
-      const normalized = normalizePlannedSubtasks(planRes.plan.subtasks, defaultWorkerId);
+      const normalized = normalizePlannedSubtasks(
+        planRes.plan.subtasks,
+        effectiveDefaultWorkerId,
+      ).map((st) => ({
+        ...st,
+        workerId:
+          allowedSet && (!st.workerId || !allowedSet.has(st.workerId))
+            ? effectiveDefaultWorkerId
+            : st.workerId || effectiveDefaultWorkerId,
+      }));
       if (normalized.length === 0) {
         throw new Error('Brain returned an empty subtask list.');
       }

@@ -110,6 +110,13 @@ ${PLAN_OUTPUT_SHAPE}
 8. summary 用一句话概括整体实现方案。
 9. 至少输出 1 个子任务；所有字符串字段都不能为 null，数组字段必须是数组。`;
 
+  const workerScopeNote =
+    workers.length === 1
+      ? `\n注意：用户已指定所有子任务只能由 "${workers[0].id}" 执行，每个 subtask 的 workerId 必须为 "${workers[0].id}"。`
+      : workers.length > 1
+        ? `\n注意：用户允许在以下可用工人中按专长分工分配子任务：${workers.map((w) => w.id).join(', ')}。`
+        : '';
+
   const user = `## 项目信息
 项目名称：${req.projectName || '未命名项目'}
 项目根目录：${req.rootPath}
@@ -124,7 +131,7 @@ ${req.goal}
 ${formatCommandList(req.defaultVerifyCommands ?? [])}
 
 ## 可用工人（请优先选用 available=true 的 workerId）
-${availableWorkers}
+${availableWorkers}${workerScopeNote}
 
 默认工人 ID：${req.defaultWorkerId}
 

@@ -22,6 +22,19 @@ import { Sidebar } from './components/Sidebar';
 import { TaskGraph } from './components/TaskGraph';
 import { TaskInspector } from './components/TaskInspector';
 
+type WorkerMode = 'dsh-only' | 'dsh+codex' | 'codex-only' | 'all';
+
+const WORKER_MODE_OPTIONS: Array<{
+  id: WorkerMode;
+  label: string;
+  allowedWorkerIds?: string[];
+}> = [
+  { id: 'dsh-only', label: '仅 DeepSeek', allowedWorkerIds: ['dsh'] },
+  { id: 'dsh+codex', label: 'DeepSeek + Codex', allowedWorkerIds: ['dsh', 'codex'] },
+  { id: 'codex-only', label: '仅 Codex', allowedWorkerIds: ['codex'] },
+  { id: 'all', label: '全部在线' },
+];
+
 const RUN_STATUS_TEXT: Record<RunRecord['status'], string> = {
   planning: '大脑规划中',
   awaiting_approval: '待确认方案',
@@ -45,6 +58,8 @@ export const App: React.FC = () => {
 
   const [goal, setGoal] = useState('');
   const [autoApprove, setAutoApprove] = useState(false);
+  const [workerMode, setWorkerMode] = useState<WorkerMode>('dsh-only');
+  const [workerOverrides, setWorkerOverrides] = useState<Record<string, string>>({});
   const [creatingRun, setCreatingRun] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -93,6 +108,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     setEvents([]);
     setSelectedTaskId(undefined);
+    setWorkerOverrides({});
     if (!selectedRunId) return;
     const unsub = api.subscribeRunEvents(selectedRunId, (ev) => {
       setEvents((prev) => (prev.some((x) => x.id === ev.id) ? prev : [...prev, ev]));
@@ -121,11 +137,13 @@ export const App: React.FC = () => {
     setCreatingRun(true);
     setToast(null);
     try {
+      const selectedMode = WORKER_MODE_OPTIONS.find((m) => m.id === workerMode);
       const run = await api.createRun({
         projectId: selectedProject.id,
         goal: goal.trim(),
         autoApprove,
         brainId: settings?.activeBrainId,
+        allowedWorkerIds: selectedMode?.allowedWorkerIds,
       });
       setGoal('');
       setRuns((prev) => [run, ...prev]);
@@ -218,14 +236,29 @@ export const App: React.FC = () => {
                 </button>
               </div>
               <div className="goal-options">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={autoApprove}
-                    onChange={(e) => setAutoApprove(e.target.checked)}
-                  />
-                  拆完方案后跳过确认，直接自动派工执行
-                </label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                  <div className="worker-mode-group">
+                    <span>干活工人:</span>
+                    {WORKER_MODE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`mode-chip ${workerMode === opt.id ? 'active' : ''}`}
+                        onClick={() => setWorkerMode(opt.id)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={autoApprove}
+                      onChange={(e) => setAutoApprove(e.target.checked)}
+                    />
+                    拆完方案后跳过确认，直接自动派工执行
+                  </label>
+                </div>
                 <span>Ctrl + Enter 快速下发</span>
               </div>
             </section>
@@ -339,7 +372,25 @@ export const App: React.FC = () => {
                             <button
                               className="btn btn-sm btn-primary"
                               disabled={actionBusy}
-                              onClick={() => runAction(() => api.approveRun(selectedRun.id))}
+                              onClick={() =>
+                                runAction(async () => {
+                                  const hasOverrides = Object.keys(workerOverrides).length > 0;
+                                  const payload = hasOverrides
+                                    ? {
+                                        subtasks: selectedRun.tasks.map((t) => ({
+                                          key: t.key,
+                                          title: t.title,
+                                          description: t.description,
+                                          workerId: workerOverrides[t.key] ?? t.workerId,
+                                          dependsOn: t.dependsOn,
+                                          verifyCommands: t.verifyCommands,
+                                        })),
+                                      }
+                                    : undefined;
+                                  await api.approveRun(selectedRun.id, payload);
+                                  setWorkerOverrides({});
+                                })
+                              }
                             >
                               <Check size={13} /> 批准方案并开始派工
                             </button>
@@ -372,6 +423,12 @@ export const App: React.FC = () => {
                       tasks={selectedRun.tasks}
                       selectedTaskId={selectedTaskId}
                       onSelectTask={setSelectedTaskId}
+                      editable={selectedRun.status === 'awaiting_approval'}
+                      workers={workers}
+                      workerOverrides={workerOverrides}
+                      onChangeTaskWorker={(taskKey, workerId) =>
+                        setWorkerOverrides((prev) => ({ ...prev, [taskKey]: workerId }))
+                      }
                     />
                   </div>
                 </section>

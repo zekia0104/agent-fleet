@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { TaskRecord, VerificationCommandResult } from '@agent-fleet/shared';
 import {
+  normalizeGeminiModelId,
+  normalizeProxyUrl,
+  resolveProxyForUrl,
+} from '../src/brains/http-brain.js';
+import {
   buildPlanPrompt,
   buildReviewPrompt,
   extractJsonObject,
@@ -315,5 +320,34 @@ describe('buildReviewPrompt', () => {
     );
     assert.match(user, /\[PASS\]/);
     assert.match(user, /所有已执行的验证命令均已通过/);
+  });
+});
+
+describe('http-brain proxy and Gemini model helpers', () => {
+  it('normalizeProxyUrl prepends http:// when scheme is omitted and rejects invalid values', () => {
+    assert.equal(normalizeProxyUrl('127.0.0.1:7890'), 'http://127.0.0.1:7890/');
+    assert.equal(normalizeProxyUrl('https://proxy.local:8443'), 'https://proxy.local:8443/');
+    assert.equal(normalizeProxyUrl('   '), undefined);
+    assert.equal(normalizeProxyUrl('socks5://127.0.0.1:7890'), undefined);
+  });
+
+  it('resolveProxyForUrl respects HTTPS_PROXY/HTTP_PROXY and bypasses localhost/NO_PROXY', () => {
+    const env = {
+      HTTP_PROXY: '127.0.0.1:7890',
+      HTTPS_PROXY: '127.0.0.1:7890',
+      NO_PROXY: 'internal.local,*.corp.test',
+    };
+    assert.equal(
+      resolveProxyForUrl('https://generativelanguage.googleapis.com/v1beta/models', env),
+      'http://127.0.0.1:7890/',
+    );
+    assert.equal(resolveProxyForUrl('http://127.0.0.1:4318/api/health', env), undefined);
+    assert.equal(resolveProxyForUrl('https://api.corp.test/v1', env), undefined);
+  });
+
+  it('normalizeGeminiModelId normalizes display names and strips models/ prefix', () => {
+    assert.equal(normalizeGeminiModelId('gemini 4 Neon'), 'gemini-4-neon');
+    assert.equal(normalizeGeminiModelId('models/Gemini 2.5 Pro'), 'gemini-2.5-pro');
+    assert.equal(normalizeGeminiModelId('  gemini-3.5-flash  '), 'gemini-3.5-flash');
   });
 });

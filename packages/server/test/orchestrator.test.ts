@@ -166,3 +166,69 @@ test('Orchestrator full lifecycle: plan -> approve -> fail verify -> auto rework
     fs.rmSync(repoDir, { recursive: true, force: true });
   }
 });
+
+test('Orchestrator clamps subtask workerId to allowedWorkerIds', async () => {
+  const repoDir = createTempGitRepo();
+  const db = new FleetDatabase(':memory:');
+  const events = new RunEventBus(db);
+  const worker = new MockWorker();
+
+  class CodexSuggestingBrain extends MockBrain {
+    override async planGoal(req: PlanGoalRequest) {
+      assert.deepEqual(
+        req.availableWorkers.map((w) => w.id),
+        ['dsh'],
+      );
+      return {
+        plan: {
+          summary: 'Mock plan that tries to pick codex.',
+          subtasks: [
+            {
+              key: 'T1',
+              title: 'Task 1',
+              description: 'Do work',
+              workerId: 'codex',
+              dependsOn: [],
+              verifyCommands: [],
+            },
+          ],
+        },
+        usage: emptyTokenUsage(),
+        rawText: '{}',
+      };
+    }
+  }
+
+  const orchestrator = new Orchestrator(
+    db,
+    events,
+    new CodexSuggestingBrain(),
+    new MockRegistry(worker),
+  );
+
+  try {
+    const project = db.createProject({
+      name: 'clamp-sample',
+      rootPath: repoDir,
+      isGitRepo: true,
+      defaultBranch: 'main',
+      defaultVerifyCommands: [],
+      preferredWorkerId: 'codex',
+    });
+
+    const run = await orchestrator.startRun({
+      projectId: project.id,
+      goal: 'Test clamping',
+      autoApprove: false,
+      allowedWorkerIds: ['dsh'],
+    });
+
+    await waitFor(() => db.getRun(run.id)?.status === 'awaiting_approval');
+    const saved = db.getRun(run.id)!;
+    assert.deepEqual(saved.allowedWorkerIds, ['dsh']);
+    assert.equal(saved.tasks[0].workerId, 'dsh');
+  } finally {
+    db.close();
+    fs.rmSync(repoDir, { recursive: true, force: true });
+  }
+});

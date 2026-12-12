@@ -148,6 +148,7 @@ export interface RunRecord {
   status: RunStatus;
   autoApprove: boolean;
   brainId?: string;
+  allowedWorkerIds?: string[];
   totalTokenUsage: TokenUsage;
   error?: string;
   createdAt: string;
@@ -207,6 +208,7 @@ export interface CreateRunInput {
   autoApprove?: boolean;
   brainId?: string;
   preferredWorkerId?: string;
+  allowedWorkerIds?: string[];
 }
 
 export interface ApprovePlanInput {

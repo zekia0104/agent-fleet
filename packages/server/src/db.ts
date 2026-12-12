@@ -49,7 +49,7 @@ export function defaultPlatformSettings(): PlatformSettings {
       provider: 'gemini',
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
       apiKey: '',
-      model: 'gemini-2.5-pro',
+      model: 'gemini-3.5-flash',
       temperature: 0.2,
     },
     {
@@ -123,6 +123,7 @@ export class FleetDatabase {
         status TEXT NOT NULL,
         auto_approve INTEGER NOT NULL DEFAULT 0,
         brain_id TEXT,
+        allowed_worker_ids_json TEXT,
         total_token_usage_json TEXT NOT NULL DEFAULT '{"inputTokens":0,"outputTokens":0,"totalTokens":0}',
         error TEXT,
         created_at TEXT NOT NULL,
@@ -168,6 +169,11 @@ export class FleetDatabase {
       CREATE INDEX IF NOT EXISTS idx_tasks_run_id ON tasks(run_id);
       CREATE INDEX IF NOT EXISTS idx_run_events_run_id ON run_events(run_id, id);
     `);
+
+    const runColumns = this.db.prepare('PRAGMA table_info(runs)').all() as Array<{ name: string }>;
+    if (!runColumns.some((col) => col.name === 'allowed_worker_ids_json')) {
+      this.db.exec('ALTER TABLE runs ADD COLUMN allowed_worker_ids_json TEXT;');
+    }
 
     const existing = this.db
       .prepare('SELECT value_json FROM kv_settings WHERE key = ?')
@@ -337,15 +343,20 @@ export class FleetDatabase {
     goal: string;
     autoApprove: boolean;
     brainId?: string;
+    allowedWorkerIds?: string[];
   }): RunRecord {
     const now = new Date().toISOString();
     const id = `run-${crypto.randomUUID().slice(0, 8)}`;
+    const allowedWorkerIds =
+      input.allowedWorkerIds && input.allowedWorkerIds.length > 0
+        ? input.allowedWorkerIds
+        : undefined;
     this.db
       .prepare(
         `INSERT INTO runs (
-          id, project_id, goal, status, auto_approve, brain_id,
+          id, project_id, goal, status, auto_approve, brain_id, allowed_worker_ids_json,
           total_token_usage_json, created_at, updated_at
-        ) VALUES (?, ?, ?, 'planning', ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, 'planning', ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -353,6 +364,7 @@ export class FleetDatabase {
         input.goal,
         input.autoApprove ? 1 : 0,
         input.brainId ?? null,
+        allowedWorkerIds ? JSON.stringify(allowedWorkerIds) : null,
         JSON.stringify(emptyTokenUsage()),
         now,
         now,
@@ -400,6 +412,12 @@ export class FleetDatabase {
   }
 
   private mapRun(row: Record<string, unknown>, tasks: TaskRecord[]): RunRecord {
+    const parsedAllowed = safeJsonParse<string[] | undefined>(
+      row.allowed_worker_ids_json as string | null | undefined,
+      undefined,
+    );
+    const allowedWorkerIds =
+      Array.isArray(parsedAllowed) && parsedAllowed.length > 0 ? parsedAllowed : undefined;
     return {
       id: String(row.id),
       projectId: String(row.project_id),
@@ -408,6 +426,7 @@ export class FleetDatabase {
       status: String(row.status) as RunStatus,
       autoApprove: Boolean(row.auto_approve),
       brainId: row.brain_id ? String(row.brain_id) : undefined,
+      allowedWorkerIds,
       totalTokenUsage: safeJsonParse<TokenUsage>(
         row.total_token_usage_json as string,
         emptyTokenUsage(),

@@ -681,3 +681,49 @@ button, input, textarea, select {
   padding: 32px;
   gap: 10px;
 }
+
+.worker-mode-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mode-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hi);
+  background: var(--bg-1);
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.mode-chip:hover {
+  color: var(--text-0);
+  border-color: var(--accent);
+}
+
+.mode-chip.active {
+  background: var(--accent-dim);
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.task-worker-select {
+  background: var(--bg-3);
+  border: 1px solid var(--border-hi);
+  border-radius: 4px;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  cursor: pointer;
+  outline: none;
+}
+
+.task-worker-select:focus {
+  border-color: var(--accent);
+}
